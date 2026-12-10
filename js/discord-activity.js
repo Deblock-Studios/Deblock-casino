@@ -15,7 +15,7 @@
   'use strict';
 
   var CLIENT_ID = '1520060964920103013';
-  var RELAY_BASE = 'https://1520060964920103013.discordsays.com';
+  var RELAY_BASE = 'https://aml-s9xx-box.taildd440a.ts.net/multi';
   var STORAGE_KEY = 'luxe_royale_discord_link_v1';
 
   var sdk = null;
