@@ -402,14 +402,12 @@
 
     if (a === 'discord-link') {
       var dx = window.LuxeDiscord;
-      if (!dx) { state.error = 'Activite Discord indisponible.'; render(); return; }
-      var em = window.prompt('E-mail de votre compte Luxe Royale :');
-      if (!em) return;
-      var pw = window.prompt('Mot de passe de votre compte Luxe Royale :');
-      if (!pw) return;
+      if (!dx) { state.error = 'Activité Discord indisponible.'; render(); return; }
       act.disabled = true;
-      dx.linkAccount(em.trim(), pw).then(function () {
-        state.notice = 'Compte Discord lie. Votre profil est separe par joueur Discord.';
+      /* On est déjà connecté au compte Deblock : le bot vérifie l’identité
+       * Discord (code OAuth2) et enregistre le lien. Pas de mot de passe. */
+      dx.linkAccount().then(function () {
+        state.notice = 'Discord lié : à chaque ouverture de l’activité, votre compte Deblock sera connecté automatiquement.';
         render();
       }).catch(function (err) {
         act.disabled = false;
@@ -421,9 +419,13 @@
       if (!du) return;
       act.disabled = true;
       du.unlinkAccount().then(function () {
-        state.notice = 'Liaison Discord retiree. Votre compte e-mail reste intact.';
+        state.notice = 'Liaison Discord retirée. Votre compte Deblock reste intact.';
         render();
-      }).catch(function () { act.disabled = false; render(); });
+      }).catch(function (err) {
+        act.disabled = false;
+        state.error = 'Déliaison impossible : ' + (err && err.message ? err.message : err);
+        render();
+      });
     } else if (a === 'save') {
       act.disabled = true;
       sync(true).then(function () { if (host) render(); });
@@ -554,13 +556,27 @@
   function discordBlock() {
     var dx = window.LuxeDiscord;
     if (!dx || !dx.state || !dx.state.inDiscord) return '';
-    var linked = dx.isLinked();
     var du = dx.state.user || {};
-    var head = '<div class="acct-discord"><b>Discord : ' + esc(du.username || 'connecte') + '</b>';
-    if (linked) {
-      return head + '<span> Compte lie</span> <button class="btn btn-outline btn-sm" type="button" data-act="discord-unlink">Delier</button></div>';
+    var pseudo = esc(du.username || du.global_name || 'connecté');
+    var head = '<div class="acct-discord"><b>Discord : ' + pseudo + '</b>';
+    /* Lien Supabase (site Deblock) : identité Discord du compte connecté. */
+    var supa = null;
+    try {
+      var api = window.DeblockDiscord;
+      if (api && api.getIdentity && api.getProfile) {
+        var identity = api.getIdentity();
+        if (identity) supa = api.getProfile(identity);
+      }
+    } catch (e) { supa = null; }
+    if (supa && supa.id && String(supa.id) === String(du.id || '')) {
+      return head + '<span> Compte Deblock lié (Supabase)</span>' +
+        ' <button class="btn btn-outline btn-sm" type="button" data-act="discord-unlink">Délier</button></div>';
     }
-    return head + ' <button class="btn btn-gold btn-sm" type="button" data-act="discord-link">Lier mon compte e-mail</button></div>';
+    if (dx.isLinked()) {
+      return head + '<span> Compte Deblock lié</span>' +
+        ' <button class="btn btn-outline btn-sm" type="button" data-act="discord-unlink">Délier</button></div>';
+    }
+    return head + ' <button class="btn btn-gold btn-sm" type="button" data-act="discord-link">Lier mon compte Deblock</button></div>';
   }
 
   function renderSignedIn(user) {

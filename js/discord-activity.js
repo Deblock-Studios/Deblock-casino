@@ -1,15 +1,24 @@
 /* =========================================================================
    LUXE ROYALE — ACTIVITÉ DISCORD
    Quand le jeu tourne dans Discord, ce script :
-   1. vérifie que la liaison est active (GET /casino/link/status)
-   2. récupère le jeton Supabase du joueur lié et connecte le compte
-      (Deblock.getClient().auth.setSession) — le solde / les stats du
-      compte Discord sont alors restaurés comme une connexion normale.
+   1. ouvre la session Discord du joueur (SDK Embedded App),
+   2. demande un jeton Discord à usage unique (authorize, scope identify),
+   3. envoie ce code au bot, qui vérifie l'identité Discord, retrouve le
+      compte Deblock lié (Supabase, identité Discord) et renvoie une
+      session Supabase fraîche,
+   4. applique la session (auth.setSession) : le solde et les statistiques
+      du compte Deblock lié sont restaurés comme une connexion normale.
+
+   La liaison se fait une seule fois, dans la page Compte : connexion au
+   compte Deblock (e-mail ou Discord), puis bouton « Lier Discord »
+   (DeblockDiscord.link()). Ensuite, chaque ouverture de l'activité
+   connecte le compte automatiquement, sans mot de passe.
+
    En dehors de Discord (site classique), ce script ne fait rien.
 
-   Variables à adapter (voir README-DISCORD-CASINO.md) :
+   Variables à adapter :
    - CLIENT_ID : l'ID de l'application Discord du bot (MultiCraft Info)
-   - RELAY_BASE : l'URL publique du bot (proxy Discord compris)
+   - RELAY_BASE : l'URL publique du bot (tunnel HTTPS)
    ========================================================================= */
 (function () {
   'use strict';
@@ -19,7 +28,16 @@
   var STORAGE_KEY = 'luxe_royale_discord_link_v1';
 
   var sdk = null;
-  var state = { inDiscord: false, ready: false, user: null, links: null, busy: false };
+  var state = {
+    inDiscord: false,
+    ready: false,
+    user: null,          /* joueur Discord (SDK) */
+    linked: false,       /* un compte Deblock est lié à ce Discord */
+    busy: false,
+    autoLoginTried: false,
+    lastError: ''
+  };
+  var statusListeners = [];
 
   function storageGet() {
     try { var raw = localStorage.getItem(STORAGE_KEY); return raw ? JSON.parse(raw) : null; }
@@ -34,13 +52,27 @@
   function toast(msg, kind) {
     if (window.Casino && window.Casino.toast) window.Casino.toast(msg, kind || 'info');
   }
+  function emitStatus() {
+    statusListeners.forEach(function (cb) {
+      try { cb(state); } catch (e) { /* le jeu reste jouable */ }
+    });
+  }
 
-  /* --- requête vers le bot (via le proxy Discord dans l'activité) --- */
+  /* --- requête vers le bot --- */
   function relayFetch(path, opts) {
     var o = opts || {};
     o.headers = o.headers || {};
     o.headers['Content-Type'] = 'application/json';
     return fetch(RELAY_BASE + path, o);
+  }
+  function relayJson(path, payload) {
+    return relayFetch(path, { method: 'POST', body: JSON.stringify(payload) })
+      .then(function (r) {
+        return r.json().then(function (data) {
+          if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
+          return data;
+        });
+      });
   }
 
   /* --- 1. poignée de main SDK + identité Discord --- */
@@ -68,107 +100,157 @@
         state.user = sdk.currentUser || null;
         state.ready = true;
         document.body.classList.add('in-discord');
-        checkLinkedSession();
-        return state;
+        emitStatus();
+        return autoLogin();
       })
-      .catch(function () {
+      .then(function () { return state; })
+      .catch(function (err) {
         state.inDiscord = false;
         state.ready = true;
+        state.lastError = (err && err.message) || String(err);
+        emitStatus();
         return state;
       });
   }
 
-  /* --- 2. si le joueur a déjà lié son compte, on le connecte --- */
-  function checkLinkedSession() {
-    var link = storageGet();
-    if (!link || !link.token || !state.user || String(link.discordId) !== String(state.user.id)) return;
-    relayFetch('/casino/link/status', {
-      method: 'POST',
-      body: JSON.stringify({ token: link.token }),
-    })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (data) {
-        if (!data || !data.linked || !data.session) return;
-        return applySupabaseSession(data.session, data.discordUser);
-      })
-      .catch(function () { /* hors ligne : le lien restera pour la prochaine fois */ });
-  }
-
-  function applySupabaseSession(session, discordUser) {
-    var d = window.Deblock;
-    if (!d || !d.getClient || !d.getClient()) return Promise.resolve(false);
-    var client = d.getClient();
-    return client.auth.setSession({
-      access_token: session.access_token,
-      refresh_token: session.refresh_token,
+  /* --- 2. jeton Discord à usage unique (code OAuth2, scope identify) --- */
+  function getDiscordCode() {
+    if (!sdk || !sdk.commands || typeof sdk.commands.authorize !== 'function') {
+      return Promise.reject(new Error('Discord ne peut pas vérifier votre identité depuis l’activité.'));
+    }
+    return sdk.commands.authorize({
+      client_id: CLIENT_ID,
+      response_type: 'code',
+      state: '',
+      prompt: 'none',
+      scope: ['identify'],
     }).then(function (res) {
-      if (res.error) throw res.error;
-      var link = storageGet() || {};
-      link.discordId = String(state.user.id);
-      link.token = link.token || '';
-      link.linkedAt = link.linkedAt || Date.now();
-      storageSet(link);
-      state.links = { discordUser: discordUser || null };
-      toast('Compte Discord lié : votre profil casino est restauré.', 'win');
-      if (window.location.hash === '#account') window.location.reload();
-      return true;
-    }).catch(function (err) {
-      toast('Liaison Discord : connexion au compte impossible (' + (err.message || err) + ').', 'error');
-      return false;
+      if (!res || !res.code) throw new Error('Discord n’a pas renvoyé de code de vérification.');
+      return res.code;
     });
   }
 
-  /* --- 3. actions exposées à la page Compte --- */
-  function linkAccount(email, password) {
-    if (!state.user) return Promise.reject(new Error('Ouvrez le casino depuis Discord pour lier votre compte.'));
+  /* --- 3. applique la session Supabase renvoyée par le bot --- */
+  function applySupabaseSession(session) {
+    var d = window.Deblock;
+    if (!d || !d.getClient) return Promise.reject(new Error('Module de compte indisponible.'));
+    return Promise.resolve(d.ready ? d.ready() : null).then(function () {
+      var client = d.getClient();
+      if (!client) throw new Error('Module de compte indisponible.');
+      return client.auth.setSession({
+        access_token: session.access_token,
+        refresh_token: session.refresh_token,
+      });
+    }).then(function (res) {
+      if (res && res.error) throw res.error;
+      /* Garde une trace locale : le bouton de la page Compte sait alors
+       * que ce Discord est lié, même avant le prochain statut du bot. */
+      if (state.user) storageSet({ discordId: String(state.user.id), linkedAt: Date.now() });
+      state.linked = true;
+      emitStatus();
+      return true;
+    });
+  }
+
+  /* --- 4. connexion automatique au compte Deblock lié --- */
+  function autoLogin() {
+    if (!state.inDiscord || state.autoLoginTried) return Promise.resolve(false);
+    state.autoLoginTried = true;
     state.busy = true;
-    return relayFetch('/casino/link', {
-      method: 'POST',
-      body: JSON.stringify({
-        discordId: String(state.user.id),
-        discordName: state.user.username || '',
-        email: email,
-        password: password,
-      }),
-    })
-      .then(function (r) {
-        return r.json().then(function (data) {
-          if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
-          return data;
+    return getDiscordCode()
+      .then(function (code) {
+        return relayJson('/casino/discord-login', { code: code });
+      })
+      .then(function (data) {
+        state.busy = false;
+        if (!data || !data.linked) { state.linked = false; emitStatus(); return false; }
+        state.linked = true;
+        if (data.session) {
+          return applySupabaseSession(data.session).then(function () {
+            toast('Connecté via Discord : votre compte Deblock et vos statistiques sont restaurés.', 'win');
+            return true;
+          });
+        }
+        emitStatus();
+        return false;
+      })
+      .catch(function (err) {
+        /* Pas de liaison Deblock↔Discord, activité pas encore activée,
+         * secret manquant côté bot… : le jeu continue sans compte. */
+        state.busy = false;
+        state.lastError = (err && err.message) || String(err);
+        emitStatus();
+        return false;
+      });
+  }
+
+  /* --- 5. actions de la page Compte --- */
+
+  /* Lier : on est déjà connecté au compte Deblock (e-mail / Discord).
+   * Le bot vérifie l'identité Discord et enregistre le lien. Aucun
+   * mot de passe ne transite : la preuve est le code OAuth2 Discord. */
+  function linkAccount() {
+    var d = window.Deblock;
+    var user = d && d.getUser ? d.getUser() : null;
+    if (!user) return Promise.reject(new Error('Connectez-vous d’abord à votre compte Deblock (page Compte), puis liez Discord.'));
+    if (!state.inDiscord) return Promise.reject(new Error('Ouvrez le casino depuis Discord pour lier votre compte.'));
+    state.busy = true;
+    return Promise.resolve(d.getSession ? d.getSession() : null)
+      .then(function (session) {
+        if (!session || !session.access_token) throw new Error('Session Deblock introuvable. Reconnectez-vous.');
+        return getDiscordCode().then(function (code) {
+          return relayJson('/casino/link', {
+            code: code,
+            accessToken: session.access_token,
+            refreshToken: session.refresh_token || '',
+          });
         });
       })
       .then(function (data) {
         state.busy = false;
-        storageSet({ discordId: String(state.user.id), token: data.token, linkedAt: Date.now() });
-        state.links = { discordUser: data.discordUser || null };
-        if (data.session) return applySupabaseSession(data.session, data.discordUser);
+        state.linked = true;
+        if (state.user) storageSet({ discordId: String(state.user.id), linkedAt: Date.now() });
+        emitStatus();
         return data;
       })
       .catch(function (err) {
         state.busy = false;
+        state.lastError = (err && err.message) || String(err);
         throw err;
       });
   }
 
+  /* Délier : supprime le lien côté bot. Le compte Deblock reste intact. */
   function unlinkAccount() {
-    var link = storageGet();
-    if (!link || !link.token) return Promise.resolve(false);
-    return relayFetch('/casino/unlink', {
-      method: 'POST',
-      body: JSON.stringify({ token: link.token }),
-    })
-      .then(function (r) { return r.ok; })
-      .catch(function () { return false; })
-      .then(function (ok) {
+    state.busy = true;
+    return getDiscordCode()
+      .then(function (code) {
+        return relayJson('/casino/unlink', { code: code });
+      })
+      .then(function () {
+        state.busy = false;
+        state.linked = false;
         storageSet(null);
-        state.links = null;
-        return ok;
+        emitStatus();
+        return true;
+      })
+      .catch(function (err) {
+        state.busy = false;
+        state.lastError = (err && err.message) || String(err);
+        throw err;
       });
   }
 
   function isLinked() {
-    var link = storageGet();
-    return !!(link && link.token && state.user && String(link.discordId) === String(state.user.id));
+    return !!state.linked;
+  }
+
+  function onStatusChange(cb) {
+    statusListeners.push(cb);
+    setTimeout(function () { try { cb(state); } catch (e) {} }, 0);
+    return function () {
+      statusListeners = statusListeners.filter(function (f) { return f !== cb; });
+    };
   }
 
   window.LuxeDiscord = {
@@ -177,7 +259,16 @@
     linkAccount: linkAccount,
     unlinkAccount: unlinkAccount,
     isLinked: isLinked,
+    autoLogin: autoLogin,
+    onStatusChange: onStatusChange,
     getUser: function () { return state.user; },
+    /* compatibilité Deblock : profil Discord lié côté Supabase */
+    deblockProfile: function () {
+      var api = window.DeblockDiscord;
+      if (!api) return null;
+      var identity = api.getIdentity();
+      return identity ? api.getProfile(identity) : null;
+    },
   };
 
   /* Démarrage : ne bloque jamais le chargement du jeu classique. */

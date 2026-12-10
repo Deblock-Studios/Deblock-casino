@@ -29,6 +29,8 @@
   'use strict';
 
   /* ── Supabase credentials (anon key only, never service_role) ── */
+  /* [Luxe Royale / activité Discord] Dans Discord, Supabase passe par le
+     proxy Discord (.discordsays.com) : mapping /supabase -> projet Supabase. */
   var SUPABASE_URL = (window.location.hostname.indexOf('.discordsays.com') > 0)
       ? window.location.origin + '/supabase'
       : 'https://rdtvftclctwfqtpkbzlf.supabase.co';
@@ -334,7 +336,7 @@
     signUp: async function (email, password, displayName, redirectTo) {
       if (!supabase) await init();
       var options = {};
-      // [Luxe Royale] Pas d'emailRedirectTo hors http(s) : une origine file:// est refusée par Supabase.
+      // [Luxe Royale] Pas d'emailRedirectTo hors http(s) : file:// est refusé par Supabase.
       if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
         options.emailRedirectTo = redirectTo || (window.location.origin + window.location.pathname);
       }

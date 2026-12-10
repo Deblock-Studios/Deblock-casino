@@ -2427,3 +2427,123 @@ body.pulse-win .views { animation: winPulse 0.5s ease; }
 /* --- Activite Discord --- */
 .acct-discord{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;margin:.75rem 0;padding:.6rem .75rem;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel-2);font-size:.9rem}
 body.in-discord .account-btn .account-name{color:var(--gold-light)}
+
+/* ================================================================
+   TELEPHONE / ACTIVITE DISCORD (mobile)
+   L'app Discord mobile ouvre l'activité dans une petite fenêtre.
+   Objectif : tout tenir à l'écran, boutons tactiles assez grands,
+   pas de débordement horizontal, pas de zoom de saisie.
+   ================================================================ */
+
+/* Zone de saisie : >= 16px pour éviter le zoom auto sur iOS/Android */
+.acct-field input,
+.bet-input,
+.num-input,
+input[type="text"], input[type="password"], input[type="email"], input[type="number"] {
+  font-size: 16px;
+}
+
+/* Évite le délai tactile et le surlignage bleu au tap */
+button, a, .nav-item, .rl-cell, .rl-spot, .mine-cell, .chip-btn, .pick-chip {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (max-width: 720px) {
+  /* --- mise en page générale --- */
+  html, body { overflow-x: hidden; }
+  .app { min-height: 100dvh; }
+  .views {
+    padding: 12px 10px calc(18px + env(safe-area-inset-bottom, 0px));
+    width: 100%;
+  }
+  .panel { padding: 14px 12px; box-shadow: none; }
+  .view-head { margin-bottom: 12px; }
+  .view-head h2 { font-size: 21px; }
+  .view-head p { font-size: 12.5px; }
+
+  /* --- barre du haut : tenir sur une ligne --- */
+  .topbar {
+    gap: 8px;
+    padding: 8px 10px;
+    padding-top: calc(8px + env(safe-area-inset-top, 0px));
+    min-height: 56px;
+  }
+  .topbar-title strong { font-size: 15px; }
+  .menu-btn { width: 44px; height: 44px; flex: 0 0 auto; }
+  .balance-pill { gap: 6px; padding: 5px 5px 5px 10px; }
+  .balance-value { font-size: 16px; }
+  .account-btn { min-height: 44px; }
+
+  /* --- menu latéral : plein écran tactile --- */
+  .sidebar { width: min(84vw, 300px); flex-basis: auto; }
+  .nav-item { min-height: 48px; padding: 12px 10px; font-size: 14px; }
+  .sidebar-foot .btn { min-height: 44px; }
+
+  /* --- boutons : assez grands pour le doigt --- */
+  .btn { min-height: 46px; padding: 12px 16px; font-size: 14px; }
+  .btn-sm { min-height: 40px; padding: 9px 12px; }
+  .btn-lg { min-height: 52px; }
+  .action-row .btn, .poker-actions .btn { min-height: 50px; }
+  .step-btn { min-height: 46px; }
+  .chip-btn { min-height: 40px; padding: 10px 4px; font-size: 12px; }
+  .pick-chip { min-height: 42px; min-width: 48px; }
+  .bac-bet { min-height: 64px; }
+  .seg { min-height: 44px; padding: 10px 16px; }
+
+  /* --- jeux : cartes et grilles adaptées --- */
+  .cards-row { min-height: 86px; gap: 5px; }
+  .pcard, .hand .pcard { width: 54px; height: 78px; }
+  .seat .pcard, .board .pcard { width: 48px; height: 68px; }
+  .pcorner b { font-size: 12px; }
+  .pcenter { font-size: 21px; }
+  .bj-felt { min-height: 0; padding: 12px; }
+  .poker-table { min-height: 0; padding: 12px 10px; }
+  .bac-panel { min-height: 0; }
+  .wheel-stage { width: min(280px, 82vw); }
+  .rl-cell { min-height: 40px; font-size: 12.5px; }
+  .rl-spot { min-height: 44px; font-size: 12px; }
+  .rl-zero { min-height: 44px; }
+  .mines-grid { gap: 6px; }
+  .mine-cell { border-radius: 10px; }
+  .crash-canvas { height: clamp(200px, 34dvh, 300px); }
+  .machine-tab { min-height: 52px; }
+  .cell { min-height: 56px; }
+
+  /* --- compte / formulaires --- */
+  .acct-field input { min-height: 48px; padding: 12px; }
+  .acct-actions { flex-direction: column; }
+  .acct-actions .btn { width: 100%; min-height: 48px; }
+  .acct-discord { font-size: .85rem; }
+  .acct-discord .btn { width: 100%; min-height: 46px; }
+  .acct-banner { flex-direction: column; align-items: stretch; }
+  .acct-banner-actions .btn { flex: 1; min-height: 46px; }
+
+  /* --- divers --- */
+  .data-table { min-width: 0; font-size: 12px; }
+  .toasts {
+    left: 10px; right: 10px; width: auto;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+  .slider-row { gap: 8px; }
+  .range::-webkit-slider-thumb { width: 26px; height: 26px; }
+  .range::-moz-range-thumb { width: 24px; height: 24px; }
+  .history-list { max-height: 55dvh; }
+}
+
+@media (max-width: 420px) {
+  .topbar-title { display: none; }
+  .views { padding-left: 8px; padding-right: 8px; }
+  .pcard, .hand .pcard { width: 48px; height: 70px; }
+  .seat .pcard, .board .pcard { width: 42px; height: 60px; }
+  .wheel-stage { width: min(240px, 80vw); }
+  .balance-value { font-size: 15px; }
+  .claim-btn { padding: 8px 10px; }
+}
+
+/* Paysage téléphone : moins de hauteur perdue */
+@media (max-height: 500px) and (orientation: landscape) {
+  .crash-canvas { height: clamp(160px, 42dvh, 240px); }
+  .bj-felt, .poker-table { min-height: 0; }
+  .views { padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
+}
