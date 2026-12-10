@@ -29,7 +29,9 @@
   'use strict';
 
   /* ── Supabase credentials (anon key only, never service_role) ── */
-  var SUPABASE_URL = 'https://rdtvftclctwfqtpkbzlf.supabase.co';
+  var SUPABASE_URL = (window.location.hostname.indexOf('.discordsays.com') > 0)
+      ? window.location.origin + '/supabase'
+      : 'https://rdtvftclctwfqtpkbzlf.supabase.co';
   var SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJkdHZmdGNsY3R3ZnF0cGtiemxmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ3MTc0MjksImV4cCI6MjEwMDI5MzQyOX0.DIsdZkJaoziW2OI2hbDalDl0IQCGPF3QRcBhKT7GW7o';
 
   /* ── Internal state ── */

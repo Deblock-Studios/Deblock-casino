@@ -400,7 +400,31 @@
     if (!act) return;
     var a = act.dataset.act;
 
-    if (a === 'save') {
+    if (a === 'discord-link') {
+      var dx = window.LuxeDiscord;
+      if (!dx) { state.error = 'Activite Discord indisponible.'; render(); return; }
+      var em = window.prompt('E-mail de votre compte Luxe Royale :');
+      if (!em) return;
+      var pw = window.prompt('Mot de passe de votre compte Luxe Royale :');
+      if (!pw) return;
+      act.disabled = true;
+      dx.linkAccount(em.trim(), pw).then(function () {
+        state.notice = 'Compte Discord lie. Votre profil est separe par joueur Discord.';
+        render();
+      }).catch(function (err) {
+        act.disabled = false;
+        state.error = 'Liaison impossible : ' + (err && err.message ? err.message : err);
+        render();
+      });
+    } else if (a === 'discord-unlink') {
+      var du = window.LuxeDiscord;
+      if (!du) return;
+      act.disabled = true;
+      du.unlinkAccount().then(function () {
+        state.notice = 'Liaison Discord retiree. Votre compte e-mail reste intact.';
+        render();
+      }).catch(function () { act.disabled = false; render(); });
+    } else if (a === 'save') {
       act.disabled = true;
       sync(true).then(function () { if (host) render(); });
     } else if (a === 'reload') {
@@ -527,6 +551,18 @@
     '</div>';
   }
 
+  function discordBlock() {
+    var dx = window.LuxeDiscord;
+    if (!dx || !dx.state || !dx.state.inDiscord) return '';
+    var linked = dx.isLinked();
+    var du = dx.state.user || {};
+    var head = '<div class="acct-discord"><b>Discord : ' + esc(du.username || 'connecte') + '</b>';
+    if (linked) {
+      return head + '<span> Compte lie</span> <button class="btn btn-outline btn-sm" type="button" data-act="discord-unlink">Delier</button></div>';
+    }
+    return head + ' <button class="btn btn-gold btn-sm" type="button" data-act="discord-link">Lier mon compte e-mail</button></div>';
+  }
+
   function renderSignedIn(user) {
     var name = displayName(user);
     var remote = state.remote;
@@ -567,6 +603,7 @@
           '<button class="btn btn-outline" type="button" data-act="reload">Recharger depuis le compte</button>' +
           '<button class="btn btn-outline btn-quiet" type="button" data-act="logout">Se déconnecter</button>' +
         '</div>' +
+        (discordBlock()) +
         '<p class="acct-note">Sauvegarde automatique quelques secondes après chaque partie, achat ou vente.</p>' +
       '</div>' +
       '<div class="panel acct-card">' +

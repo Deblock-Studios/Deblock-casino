@@ -532,8 +532,9 @@
 
     /* ------------------------------------------------------------- réseau */
     function quoteUrl() {
-      return 'https://query1.finance.yahoo.com/v8/finance/spark?symbols=' +
-        encodeURIComponent(SYMBOLS.join(',')) + '&range=1d&interval=5m';
+      var useDiscord = window.LuxeDiscord && window.LuxeDiscord.state && window.LuxeDiscord.state.inDiscord;
+      var base = useDiscord ? '/yahoo/v8/finance/spark?symbols=' : 'https://query1.finance.yahoo.com/v8/finance/spark?symbols=';
+      return base + encodeURIComponent(SYMBOLS.join(',')) + '&range=1d&interval=5m';
     }
 
     function getJson(url, ms) {
@@ -556,9 +557,24 @@
     }
 
     var TRANSPORTS = [
-      function (u) { return 'https://r.jina.ai/' + u; },
-      function (u) { return 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u); },
-      function (u) { return 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u); }
+      function (u) {
+        if (window.LuxeDiscord && window.LuxeDiscord.state && window.LuxeDiscord.state.inDiscord) {
+          return '/jina/' + u.replace(/^https?:\/\//, '');
+        }
+        return 'https://r.jina.ai/' + u;
+      },
+      function (u) {
+        if (window.LuxeDiscord && window.LuxeDiscord.state && window.LuxeDiscord.state.inDiscord) {
+          return '/allorigins/raw?url=' + encodeURIComponent(u);
+        }
+        return 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u);
+      },
+      function (u) {
+        if (window.LuxeDiscord && window.LuxeDiscord.state && window.LuxeDiscord.state.inDiscord) {
+          return '/codetabs/v1/proxy?quest=' + encodeURIComponent(u);
+        }
+        return 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u);
+      }
     ];
 
     function applyQuotes(json) {

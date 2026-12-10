@@ -2423,3 +2423,7 @@ body.pulse-win .views { animation: winPulse 0.5s ease; }
   .acct-rank-head, .acct-rank { grid-template-columns: 28px minmax(0, 1fr) 84px; }
   .acct-rank-head span:nth-child(4), .acct-rank-net { display: none; }
 }
+
+/* --- Activite Discord --- */
+.acct-discord{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;margin:.75rem 0;padding:.6rem .75rem;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel-2);font-size:.9rem}
+body.in-discord .account-btn .account-name{color:var(--gold-light)}
