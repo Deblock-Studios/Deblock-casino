@@ -101,6 +101,7 @@
         state.ready = true;
         document.body.classList.add('in-discord');
         emitStatus();
+        maybeShowLogin();
         return autoLogin();
       })
       .then(function () { return state; })
@@ -153,32 +154,44 @@
   }
 
   /* --- 4. connexion automatique au compte Deblock lié --- */
-  function autoLogin() {
-    if (!state.inDiscord || state.autoLoginTried) return Promise.resolve(false);
+  function autoLogin(force) {
+    if (!state.inDiscord) return Promise.resolve(false);
+    if (state.autoLoginTried && !force) return Promise.resolve(false);
     state.autoLoginTried = true;
     state.busy = true;
+    state.lastError = '';
+    emitStatus();
     return getDiscordCode()
       .then(function (code) {
         return relayJson('/casino/discord-login', { code: code });
       })
       .then(function (data) {
         state.busy = false;
-        if (!data || !data.linked) { state.linked = false; emitStatus(); return false; }
+        if (!data || !data.linked) {
+          state.linked = false;
+          state.lastError = 'Aucun compte Deblock lié à ce Discord. Liez votre compte dans Mon compte.';
+          emitStatus();
+          hideLoginOverlayIfLinked();
+          return false;
+        }
         state.linked = true;
         if (data.session) {
           return applySupabaseSession(data.session).then(function () {
-            toast('Connecté via Discord : votre compte Deblock et vos statistiques sont restaurés.', 'win');
+            toast('Connecté via Discord : votre compte Deblock est restauré.', 'win');
+            hideLoginOverlayIfLinked();
             return true;
           });
         }
+        hideLoginOverlayIfLinked();
         emitStatus();
         return false;
       })
       .catch(function (err) {
-        /* Pas de liaison Deblock↔Discord, activité pas encore activée,
-         * secret manquant côté bot… : le jeu continue sans compte. */
         state.busy = false;
         state.lastError = (err && err.message) || String(err);
+        console.warn('[LuxeDiscord] autoLogin:', state.lastError);
+        /* Erreur utile visible seulement si l'utilisateur a demandé la connexion. */
+        if (force) toast('Connexion Discord impossible : ' + state.lastError, 'error');
         emitStatus();
         return false;
       });
@@ -253,6 +266,66 @@
     };
   }
 
+  /* --- écran de connexion affiché dès l'ouverture dans Discord --- */
+  function ensureLoginOverlay() {
+    if (document.getElementById('luxe-discord-login')) return;
+    var style = document.createElement('style');
+    style.id = 'luxe-discord-login-style';
+    style.textContent = '#luxe-discord-login{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;background:radial-gradient(circle at 50% 30%,#1d1830 0%,#0d0b16 70%);color:#f1e9d2;font-family:system-ui,sans-serif;text-align:center}#luxe-discord-login .box{max-width:420px;width:100%;background:rgba(255,255,255,.06);border:1px solid rgba(212,175,55,.5);border-radius:20px;padding:28px 22px;box-shadow:0 20px 60px rgba(0,0,0,.5)}#luxe-discord-login h1{font-size:24px;margin:0 0 8px;color:#f3d67b}#luxe-discord-login p{font-size:14px;line-height:1.5;color:#cbbf9e;margin:0 0 18px}#luxe-discord-login .status{font-size:13px;min-height:20px;margin:14px 0 0;color:#9db4ff}#luxe-link-btn{display:block;width:100%;min-height:52px;border:0;border-radius:12px;background:linear-gradient(135deg,#f7e6a9,#d4af37);color:#1a1405;font-size:16px;font-weight:700;cursor:pointer}#luxe-link-btn:disabled{opacity:.6}#luxe-skip-btn{display:block;width:100%;min-height:44px;margin-top:10px;border:1px solid rgba(255,255,255,.25);border-radius:12px;background:transparent;color:#d8cfae;font-size:14px;cursor:pointer}#luxe-discord-login .err{color:#ff9a9a}';
+    document.head.appendChild(style);
+    var overlay = document.createElement('div');
+    overlay.id = 'luxe-discord-login';
+    overlay.innerHTML = '<div class="box"><h1>🎰 Luxe Royale</h1>' +
+      '<p>Connectez-vous avec Discord. Si un compte Deblock est déjà lié à votre Discord, votre solde et vos statistiques sont restaurés automatiquement.</p>' +
+      '<button id="luxe-link-btn" type="button">Se connecter avec Discord</button>' +
+      '<button id="luxe-skip-btn" type="button">Jouer sans liaison</button>' +
+      '<p class="status" id="luxe-login-status">Vérification de la liaison…</p></div>';
+    document.body.appendChild(overlay);
+    var btn = overlay.querySelector('#luxe-link-btn');
+    var skip = overlay.querySelector('#luxe-skip-btn');
+    var status = overlay.querySelector('#luxe-login-status');
+    btn.addEventListener('click', function () {
+      btn.disabled = true;
+      status.textContent = 'Connexion à Discord…';
+      autoLogin(true).then(function (ok) {
+        if (ok) hideLoginOverlay();
+        else {
+          btn.disabled = false;
+          status.className = 'status err';
+          status.textContent = state.linked
+            ? 'Compte lié, mais la session n’a pas pu être ouverte.'
+            : (state.lastError || 'Aucun compte Deblock lié. Liez-le d’abord dans Mon compte.');
+        }
+      });
+    });
+    skip.addEventListener('click', function () { hideLoginOverlay(); });
+    paintOverlay(status, btn);
+  }
+  function paintOverlay(status) {
+    if (!status) status = document.getElementById('luxe-login-status');
+    if (!status) return;
+    if (state.busy) { status.textContent = 'Connexion à Discord…'; return; }
+    if (state.linked) { status.textContent = 'Compte Deblock relié.'; return; }
+    if (state.lastError) {
+      status.className = 'status err';
+      status.textContent = state.lastError;
+    } else {
+      status.textContent = 'Aucun compte Deblock lié : liez-le dans Mon compte, ou jouez sans liaison.';
+    }
+  }
+  function hideLoginOverlay() {
+    var o = document.getElementById('luxe-discord-login');
+    if (o) o.remove();
+  }
+  function hideLoginOverlayIfLinked() {
+    if (state.linked) hideLoginOverlay();
+  }
+  function maybeShowLogin() {
+    if (!state.inDiscord) return;
+    ensureLoginOverlay();
+    if (state.linked) hideLoginOverlay();
+  }
+
   window.LuxeDiscord = {
     init: initSdk,
     state: state,
@@ -260,6 +333,8 @@
     unlinkAccount: unlinkAccount,
     isLinked: isLinked,
     autoLogin: autoLogin,
+    hideLoginOverlay: hideLoginOverlay,
+    showLoginOverlay: function () { maybeShowLogin(); },
     onStatusChange: onStatusChange,
     getUser: function () { return state.user; },
     /* compatibilité Deblock : profil Discord lié côté Supabase */
