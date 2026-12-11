@@ -23,6 +23,7 @@
 (function () {
   'use strict';
 
+  var BUILD = 'v7';
   var CLIENT_ID = '1520060964920103013';
   /* Base des appels au bot.
    * - hors Discord : appel direct au bot (tunnel Tailscale).
@@ -254,7 +255,7 @@
         state.busy = false;
         if (!data || !data.linked) {
           state.linked = false;
-          state.lastError = 'Aucun compte Deblock lié à ce Discord. Ouvrez Mon compte et cliquez sur « Lier mon compte Deblock ».';
+          state.lastError = 'Discord connecté, mais aucun compte Deblock n’est encore relié ici. Ouvrez « Lier mon compte Deblock » : connectez-vous une fois à Deblock, la liaison se fait ensuite toute seule.';
           emitStatus();
           hideLoginOverlayIfLinked();
           return false;
@@ -367,7 +368,8 @@
       '<button id="luxe-link-btn" type="button">Se connecter avec Discord</button>' +
       '<button id="luxe-account-btn" type="button">Lier mon compte Deblock</button>' +
       '<button id="luxe-skip-btn" type="button">Jouer sans liaison</button>' +
-      '<p class="status" id="luxe-login-status">Vérification de la liaison…</p></div>';
+      '<p class="status" id="luxe-login-status">Vérification de la liaison…</p>' +
+      '<p class="status" style="opacity:.5;font-size:11px">version ' + BUILD + '</p></div>';
     document.body.appendChild(overlay);
     var btn = overlay.querySelector('#luxe-link-btn');
     var acct = overlay.querySelector('#luxe-account-btn');

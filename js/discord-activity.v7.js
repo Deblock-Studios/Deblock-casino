@@ -23,7 +23,7 @@
 (function () {
   'use strict';
 
-  var BUILD = 'v6';
+  var BUILD = 'v7';
   var CLIENT_ID = '1520060964920103013';
   /* Base des appels au bot.
    * - hors Discord : appel direct au bot (tunnel Tailscale).
