@@ -113,6 +113,9 @@
   }
   function relayJson(path, payload) {
     return relayFetch(path, { method: 'POST', body: JSON.stringify(payload) })
+      .catch(function (e) {
+        throw new Error('appel au bot impossible sur ' + RELAY_BASE + path + ' (' + e.message + ')');
+      })
       .then(function (r) {
         return r.json().then(function (data) {
           if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
@@ -124,6 +127,9 @@
   /* --- 1. poignée de main SDK + identité Discord --- */
   function initSdk() {
     return import('./vendor/embedded-app-sdk.mjs')
+      .catch(function (e) {
+        throw new Error('SDK Discord non chargé (' + ((e && e.message) || e) + ')');
+      })
       .then(function (mod) {
         var DiscordSDK = mod.DiscordSDK || (mod.default && mod.default.DiscordSDK);
         if (!DiscordSDK) throw new Error('SDK Discord introuvable');
@@ -154,7 +160,7 @@
       .then(function () { return state; })
       .catch(function (err) {
         state.ready = true;
-        state.lastError = (err && err.message) || String(err);
+        state.lastError = 'Démarrage : ' + ((err && err.message) || String(err));
         console.warn('[LuxeDiscord] init:', state.lastError);
         /* Dans Discord, l'écran doit rester visible avec l'erreur, jamais disparaître en silence. */
         if (isDiscordHost()) {
@@ -268,7 +274,8 @@
       })
       .catch(function (err) {
         state.busy = false;
-        state.lastError = (err && err.message) || String(err);
+        var where = state.stepText ? state.stepText.replace(/…$/, '') + ' → ' : '';
+        state.lastError = where + ((err && err.message) || String(err));
         console.warn('[LuxeDiscord] autoLogin:', state.lastError);
         /* Erreur utile visible seulement si l'utilisateur a demandé la connexion. */
         if (force) toast('Connexion Discord impossible : ' + state.lastError, 'error');
