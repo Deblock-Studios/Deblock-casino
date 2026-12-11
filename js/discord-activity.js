@@ -42,18 +42,43 @@
     linked: false,       /* un compte Deblock est lié à ce Discord */
     busy: false,
     autoLoginTried: false,
-    lastError: ''
+    lastError: '',
+    stepText: ''
   };
   var statusListeners = [];
 
   /* Journal visible sur l'écran de connexion : chaque étape écrit une ligne.
    * Utile quand Discord ne montre aucune fenêtre : on voit où l'étape s'arrête. */
   function step(msg) {
+    state.stepText = msg;
     var s = document.getElementById('luxe-login-status');
     if (s) {
       s.className = 'status';
       s.textContent = msg;
     }
+  }
+
+  /* Un appel Discord qui ne répond jamais ne doit pas bloquer l'écran. */
+  function withTimeout(promise, ms, message) {
+    return new Promise(function (resolve, reject) {
+      var settled = false;
+      var timer = setTimeout(function () {
+        if (settled) return;
+        settled = true;
+        reject(new Error(message));
+      }, ms);
+      promise.then(function (v) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(v);
+      }, function (e) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(e);
+      });
+    });
   }
 
   function storageGet() {
@@ -149,7 +174,8 @@
     if (!sdk || !sdk.commands || typeof sdk.commands.authorize !== 'function') {
       return Promise.reject(new Error('Discord ne peut pas vérifier votre identité depuis l’activité.'));
     }
-    return sdk.commands.authorize(opts).then(function (res) {
+    var p = sdk.commands.authorize(opts);
+    return withTimeout(p, 15000, 'Discord n’a pas répondu (délai dépassé). Cliquez de nouveau sur « Se connecter avec Discord ».').then(function (res) {
       if (!res || !res.code) throw new Error('Discord n’a pas renvoyé de code de vérification.');
       return res.code;
     });
@@ -204,6 +230,7 @@
     state.autoLoginTried = true;
     state.busy = true;
     state.lastError = '';
+    state.stepText = '';
     emitStatus();
     /* forcé (bouton « Se connecter avec Discord ») : pop-up Discord officielle directe.
      * automatique au lancement : silencieux d'abord, pop-up si besoin. */
@@ -364,7 +391,7 @@
   function paintOverlay(status) {
     if (!status) status = document.getElementById('luxe-login-status');
     if (!status) return;
-    if (state.busy) { status.textContent = 'Connexion à Discord…'; return; }
+    if (state.busy) { status.className = 'status'; status.textContent = state.stepText || 'Connexion à Discord…'; return; }
     if (state.linked) { status.textContent = 'Compte Deblock relié.'; return; }
     var acctBtn = document.getElementById('luxe-account-btn');
     if (acctBtn) acctBtn.style.display = state.lastError ? 'block' : 'none';
