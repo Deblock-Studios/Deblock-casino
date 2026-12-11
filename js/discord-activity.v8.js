@@ -23,7 +23,7 @@
 (function () {
   'use strict';
 
-  var BUILD = 'v7';
+  var BUILD = 'v8';
   var CLIENT_ID = '1520060964920103013';
   /* Base des appels au bot.
    * - hors Discord : appel direct au bot (tunnel Tailscale).
@@ -223,8 +223,17 @@
       if (res && res.error) throw res.error;
       /* Garde une trace locale : le bouton de la page Compte sait alors
        * que ce Discord est lié, même avant le prochain statut du bot. */
-      if (state.user) storageSet({ discordId: String(state.user.id), linkedAt: Date.now() });
+      var previous = storageGet() || {};
+      if (state.user) {
+        storageSet({
+          discordId: String(state.user.id),
+          linkedAt: Date.now(),
+          token: previous.token || '',
+        });
+      }
       state.linked = true;
+      watchSession();
+      pushRefreshToken(session.refresh_token);
       emitStatus();
       return true;
     });
@@ -269,6 +278,19 @@
             return true;
           });
         }
+        /* Lien présent mais session impossible à rouvrir (jeton expiré
+         * ou révoqué). On le dit, au lieu de laisser l'écran de connexion
+         * disparaître en silence. */
+        if (data.needsRelink) {
+          state.lastError = 'Votre session Deblock doit être renouvelée une fois. Ouvrez « Mon compte » et connectez-vous : la liaison se refait toute seule.';
+          emitStatus();
+          if (window.Deblock && window.Deblock.ready) {
+            window.Deblock.ready().then(function () {
+              if (window.Deblock.getUser && window.Deblock.getUser()) hideLoginOverlay();
+            });
+          }
+          return false;
+        }
         hideLoginOverlayIfLinked();
         emitStatus();
         return false;
@@ -310,7 +332,16 @@
       .then(function (data) {
         state.busy = false;
         state.linked = true;
-        if (state.user) storageSet({ discordId: String(state.user.id), linkedAt: Date.now() });
+        var previous = storageGet() || {};
+        if (state.user) {
+          storageSet({
+            discordId: String(state.user.id),
+            linkedAt: Date.now(),
+            token: data && data.token ? data.token : previous.token || '',
+          });
+        }
+        watchSession();
+        pushRefreshToken();
         emitStatus();
         return data;
       })
@@ -344,6 +375,42 @@
 
   function isLinked() {
     return !!state.linked;
+  }
+
+  /* --- synchro du jeton de session avec le bot ---
+   * Le site tourne avec sa propre session Supabase et la renouvelle tout
+   * seul. A chaque renouvellement, le bot doit recevoir le nouveau jeton :
+   * sinon sa copie est périmée, Supabase refuse le rafraîchissement et
+   * toute la session est révoquée (il faut se reconnecter). */
+  var watchStarted = false;
+  function watchSession() {
+    if (watchStarted) return;
+    var d = window.Deblock;
+    if (!d || !d.getClient) return;
+    var client = d.getClient();
+    if (!client || !client.auth || !client.auth.onAuthStateChange) return;
+    watchStarted = true;
+    client.auth.onAuthStateChange(function (event, session) {
+      if (!session || !session.refresh_token) return;
+      if (event !== 'TOKEN_REFRESHED' && event !== 'SIGNED_IN') return;
+      pushRefreshToken(session.refresh_token);
+    });
+  }
+  function pushRefreshToken(refreshToken) {
+    var saved = storageGet();
+    if (!saved || !saved.token) return;
+    var send = function (rt) {
+      if (!rt) return;
+      relayJson('/casino/link/refresh', { token: saved.token, refreshToken: rt })
+        .catch(function (e) { console.warn('[LuxeDiscord] synchro du jeton :', e.message); });
+    };
+    if (refreshToken) { send(refreshToken); return; }
+    var d = window.Deblock;
+    if (d && d.getSession) {
+      d.getSession().then(function (session) {
+        if (session && session.refresh_token) send(session.refresh_token);
+      });
+    }
   }
 
   function onStatusChange(cb) {
@@ -421,7 +488,19 @@
   function maybeShowLogin() {
     if (!state.inDiscord) return;
     ensureLoginOverlay();
-    if (state.linked) hideLoginOverlay();
+    if (state.linked) { hideLoginOverlay(); return; }
+    /* Session Deblock déjà ouverte dans cet onglet (elle est gardée d'une
+     * ouverture à l'autre) : inutile de redemander une connexion. */
+    var d = window.Deblock;
+    if (d && d.ready) {
+      d.ready().then(function () {
+        if (!d.getUser || !d.getUser()) return;
+        state.linked = true;
+        watchSession();
+        hideLoginOverlay();
+        emitStatus();
+      });
+    }
   }
 
   function showEarlyOverlay() {

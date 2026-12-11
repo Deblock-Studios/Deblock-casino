@@ -384,7 +384,25 @@
       C.toast('Discord lié à votre compte Deblock. Prochaine ouverture : connexion automatique.', 'win');
       if (host) render();
     }).catch(function (err) {
-      console.warn('[Compte] liaison Discord automatique impossible :', err && err.message);
+      var msg = (err && err.message) || String(err);
+      console.warn('[Compte] liaison Discord automatique impossible :', msg);
+      /* On ne cache pas l'échec : sans ce message, le joueur croit être
+       * lié et doit se reconnecter à chaque ouverture. */
+      C.toast('Liaison Discord impossible : ' + msg, 'error');
+      state.error = 'Liaison Discord impossible : ' + msg;
+      if (host) render();
+      /* Une seule nouvelle tentative : la session Deblock peut arriver
+       * juste après ce premier essai. */
+      setTimeout(function () {
+        var d = window.Deblock;
+        if (!d || !d.getUser || !d.getUser()) return;
+        if (dx.isLinked()) return;
+        dx.linkAccount().then(function () {
+          C.toast('Discord lié à votre compte Deblock.', 'win');
+        }).catch(function (e2) {
+          console.warn('[Compte] 2e liaison Discord impossible :', e2 && e2.message);
+        });
+      }, 3000);
     });
   }
 
