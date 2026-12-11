@@ -56,6 +56,10 @@
     statusListeners.forEach(function (cb) {
       try { cb(state); } catch (e) { /* le jeu reste jouable */ }
     });
+    if (typeof paintOverlay === 'function') paintOverlay();
+  }
+  function isDiscordHost() {
+    return /discordsays\.com$/i.test(location.hostname);
   }
 
   /* --- requête vers le bot --- */
@@ -106,9 +110,14 @@
       })
       .then(function () { return state; })
       .catch(function (err) {
-        state.inDiscord = false;
         state.ready = true;
         state.lastError = (err && err.message) || String(err);
+        console.warn('[LuxeDiscord] init:', state.lastError);
+        /* Dans Discord, l'écran doit rester visible avec l'erreur, jamais disparaître en silence. */
+        if (isDiscordHost()) {
+          state.inDiscord = true;
+          ensureLoginOverlay();
+        }
         emitStatus();
         return state;
       });
@@ -326,6 +335,14 @@
     if (state.linked) hideLoginOverlay();
   }
 
+  function showEarlyOverlay() {
+    if (!isDiscordHost()) return;
+    if (!document.body) return;
+    state.inDiscord = true;
+    state.lastError = '';
+    ensureLoginOverlay();
+  }
+
   window.LuxeDiscord = {
     init: initSdk,
     state: state,
@@ -346,10 +363,19 @@
     },
   };
 
+  /*
+   * Écran immédiat : sur l'hôte Discord, on affiche l'écran dès le départ,
+   * avant même que la poignée de main SDK réponde. Si `ready()` bloque ou
+   * échoue, l'écran reste visible avec le message d'erreur.
+   * Sur le site classique (deblock-casino.vercel.app), aucun écran.
+   */
+  showEarlyOverlay();
+
   /* Démarrage : ne bloque jamais le chargement du jeu classique. */
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function () { initSdk(); });
+    document.addEventListener('DOMContentLoaded', function () { showEarlyOverlay(); initSdk(); });
   } else {
+    /* showEarlyOverlay() déjà tenté ; les scripts sont en fin de body. */
     initSdk();
   }
 })();
