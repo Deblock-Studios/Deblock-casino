@@ -355,6 +355,7 @@
                   render();
                 });
               C.toast('Connecté : ' + displayName(user), 'win');
+              autoLinkDiscord();
             }
           } else {
             state.remote = null;
@@ -370,6 +371,21 @@
         updateTopbar();
       });
     })();
+  }
+
+  /* Dans l'activité Discord : dès que le compte Deblock est ouvert,
+   * on enregistre le lien Discord <-> compte Deblock sans clic
+   * supplémentaire. Les prochaines ouvertures se connectent seules. */
+  function autoLinkDiscord() {
+    var dx = window.LuxeDiscord;
+    if (!dx || !dx.state || !dx.state.inDiscord) return;
+    if (dx.isLinked()) return;
+    dx.linkAccount().then(function () {
+      C.toast('Discord lié à votre compte Deblock. Prochaine ouverture : connexion automatique.', 'win');
+      if (host) render();
+    }).catch(function (err) {
+      console.warn('[Compte] liaison Discord automatique impossible :', err && err.message);
+    });
   }
 
   function updateTopbar() {
