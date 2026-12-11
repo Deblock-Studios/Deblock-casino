@@ -130,20 +130,35 @@
       });
   }
 
-  /* --- 2. jeton Discord à usage unique (code OAuth2, scope identify) --- */
-  function getDiscordCode() {
+  /* --- 2. jeton Discord à usage unique (code OAuth2, scope identify) ---
+   * mode 'silent'  : pas de pop-up, échoue si l'utilisateur n'a pas encore autorisé.
+   * mode 'popup'   : pop-up officielle Discord d'autorisation.
+   * On tente d'abord en silencieux, puis on ouvre la pop-up officielle si besoin. */
+  function authorizeDiscord(opts) {
     if (!sdk || !sdk.commands || typeof sdk.commands.authorize !== 'function') {
       return Promise.reject(new Error('Discord ne peut pas vérifier votre identité depuis l’activité.'));
     }
-    return sdk.commands.authorize({
+    return sdk.commands.authorize(opts).then(function (res) {
+      if (!res || !res.code) throw new Error('Discord n’a pas renvoyé de code de vérification.');
+      return res.code;
+    });
+  }
+  function getDiscordCode(mode) {
+    var base = {
       client_id: CLIENT_ID,
       response_type: 'code',
       state: '',
-      prompt: 'none',
       scope: ['identify'],
-    }).then(function (res) {
-      if (!res || !res.code) throw new Error('Discord n’a pas renvoyé de code de vérification.');
-      return res.code;
+    };
+    if (mode === 'popup') {
+      return authorizeDiscord(base);
+    }
+    /* silencieux d'abord */
+    var silent = Object.assign({}, base, { prompt: 'none' });
+    return authorizeDiscord(silent).catch(function (silentErr) {
+      /* Échec silencieux (pas encore autorisé, ou refus) : on ouvre la pop-up officielle. */
+      console.warn('[LuxeDiscord] autorisation silencieuse impossible, ouverture de la pop-up:', silentErr && silentErr.message);
+      return authorizeDiscord(base);
     });
   }
 
@@ -177,7 +192,10 @@
     state.busy = true;
     state.lastError = '';
     emitStatus();
-    return getDiscordCode()
+    /* forcé (bouton « Se connecter avec Discord ») : pop-up Discord officielle directe.
+     * automatique au lancement : silencieux d'abord, pop-up si besoin. */
+    var getCode = force ? function () { return getDiscordCode('popup'); } : getDiscordCode;
+    return getCode()
       .then(function (code) {
         return relayJson('/casino/discord-login', { code: code });
       })
@@ -292,7 +310,7 @@
     var overlay = document.createElement('div');
     overlay.id = 'luxe-discord-login';
     overlay.innerHTML = '<div class="box"><h1>🎰 Luxe Royale</h1>' +
-      '<p>Connectez-vous avec Discord. Si un compte Deblock est déjà lié à votre Discord, votre solde et vos statistiques sont restaurés automatiquement.</p>' +
+      '<p>Connectez-vous avec Discord : la fenêtre officielle Discord s’ouvrira pour autoriser le jeu. Si un compte Deblock est déjà lié à votre Discord, votre solde et vos statistiques sont restaurés.</p>' +
       '<button id="luxe-link-btn" type="button">Se connecter avec Discord</button>' +
       '<button id="luxe-skip-btn" type="button">Jouer sans liaison</button>' +
       '<p class="status" id="luxe-login-status">Vérification de la liaison…</p></div>';
