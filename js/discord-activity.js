@@ -24,7 +24,14 @@
   'use strict';
 
   var CLIENT_ID = '1520060964920103013';
-  var RELAY_BASE = 'https://aml-s9xx-box.taildd440a.ts.net/multi';
+  /* Base des appels au bot.
+   * - hors Discord : appel direct au bot (tunnel Tailscale).
+   * - dans Discord : appel via le relais /api/casino du même site, car l'activité
+   *   ne peut joindre que les adresses autorisées par le portail Discord. */
+  var RELAY_DIRECT = 'https://aml-s9xx-box.taildd440a.ts.net/multi';
+  var RELAY_BASE = isDiscordHost()
+    ? (location.origin + '/api')
+    : RELAY_DIRECT;
   var STORAGE_KEY = 'luxe_royale_discord_link_v1';
 
   var sdk = null;
